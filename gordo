@@ -1,0 +1,119 @@
+#!/bin/bash
+set -e
+
+echo "=== Bryan Assistant: Instalación completa y segura ==="
+
+# ======================
+# 1️⃣ Variables de configuración
+# ======================
+DOMAIN="tu-dominio.com"
+EMAIL="tu-email@dominio.com"
+BRANCH="main"
+REPO_URL="https://github.com/usuario/bryan-assistant.git"
+
+# Token generado aleatorio para app iOS
+API_TOKEN=$(openssl rand -hex 16)
+
+# Variables S3
+S3_BUCKET="tu-bucket-s3"
+AWS_REGION="us-east-1"
+
+# ======================
+# 2️⃣ Instalar dependencias del sistema
+# ======================
+echo "Instalando dependencias..."
+sudo apt update
+sudo apt install -y git docker.io docker-compose nginx certbot python3-pip awscli jq
+
+# ======================
+# 3️⃣ Clonar o actualizar repo
+# ======================
+if [ ! -d "bryan-assistant" ]; then
+    git clone -b $BRANCH $REPO_URL
+else
+    cd bryan-assistant
+    git pull origin $BRANCH
+    cd ..
+fi
+cd bryan-assistant
+
+# ======================
+# 4️⃣ Crear carpeta de datos
+# ======================
+mkdir -p backend/data
+chmod 700 backend/data
+echo "Carpeta de datos creada con permisos seguros."
+
+# ======================
+# 5️⃣ Instalar dependencias Python
+# ======================
+pip install --upgrade pip
+pip install -r backend/requirements.txt
+
+# ======================
+# 6️⃣ Certificados HTTPS con Certbot
+# ======================
+echo "Generando certificados HTTPS..."
+sudo certbot certonly --nginx -d $DOMAIN --non-interactive --agree-tos -m $EMAIL
+
+# ======================
+# 7️⃣ Configurar Nginx
+# ======================
+NGINX_CONF="/etc/nginx/sites-available/bryan_assistant.conf"
+sudo cp docker/nginx/bryan.conf $NGINX_CONF
+sudo sed -i "s/tu-dominio.com/$DOMAIN/g" $NGINX_CONF
+sudo ln -sf $NGINX_CONF /etc/nginx/sites-enabled/bryan_assistant.conf
+sudo nginx -t
+sudo systemctl reload nginx
+echo "Nginx configurado con HTTPS y WebSockets."
+
+# ======================
+# 8️⃣ Configurar variables de entorno
+# ======================
+echo "Configurando variables de entorno..."
+ENV_FILE=".env"
+cat > $ENV_FILE <<EOL
+BRYAN_ASSISTANT_TOKEN=$API_TOKEN
+BRYAN_MASTER_TOKEN=$(openssl rand -hex 16)
+BRYAN_MEM_PASSWORD=$(openssl rand -hex 16)
+BRYAN_BACKUP_BUCKET=$S3_BUCKET
+AWS_REGION=$AWS_REGION
+WHISPER_MODEL=tiny
+EOL
+echo "Variables de entorno guardadas en $ENV_FILE"
+
+# ======================
+# 9️⃣ Levantar Docker
+# ======================
+docker-compose build
+docker-compose up -d
+echo "Docker levantado."
+
+# ======================
+# 🔟 Crear backup diario automático
+# ======================
+CRON_JOB="0 3 * * * cd $(pwd) && python3 backend/backup_s3.py upload --tag daily_backup >> cron_backup.log 2>&1"
+(crontab -l 2>/dev/null; echo "$CRON_JOB") | crontab -
+echo "Backup diario configurado a las 3AM."
+
+# ======================
+# 1️⃣1️⃣ Monitor básico de logs
+# ======================
+echo "Creando script de monitor de logs: monitor_logs.sh"
+cat > monitor_logs.sh <<'EOL'
+#!/bin/bash
+docker logs -f bryan-backend
+EOL
+chmod +x monitor_logs.sh
+echo "Ejecuta ./monitor_logs.sh para ver logs en tiempo real."
+
+# ======================
+# 1️⃣2️⃣ Resumen final
+# ======================
+echo "=== Instalación completa ==="
+echo "Dominio: https://$DOMAIN"
+echo "Token API para app iOS: $API_TOKEN"
+echo "Memoria local en backend/data"
+echo "Backup diario configurado en bucket: $S3_BUCKET"
+echo "Ejecuta ./monitor_logs.sh para ver logs en tiempo real"
+echo "Listo para usar tu asistente Bryan!"
