@@ -1,0 +1,72 @@
+version: "3.9"
+
+services:
+  # ======================
+  # Backend REST + token/usuarios + chat
+  # ======================
+  backend:
+    build:
+      context: ./backend
+    container_name: bryan-backend
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "9000:9000"   # REST API + WebSocket texto
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./backend/logs:/app/backend/logs
+    command: python3 server_secure.py
+
+  # ======================
+  # WebSocket audio → Whisper
+  # ======================
+  ws_audio:
+    build:
+      context: ./backend
+    container_name: bryan-ws-audio
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "9001:9001"   # WebSocket audio
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./backend/logs:/app/backend/logs
+    command: python3 socket_audio_server.py
+
+  # ======================
+  # Dashboard web
+  # ======================
+  dashboard:
+    build:
+      context: ./backend
+    container_name: bryan-dashboard
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "9002:9002"   # Dashboard web
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./backend/logs:/app/backend/logs
+    command: python3 dashboard_server.py
+
+  # ======================
+  # Alerts monitor
+  # ======================
+  alerts:
+    build:
+      context: ./backend
+    container_name: bryan-alerts
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./backend/logs:/app/backend/logs
+    command: python3 alerts.py
+
+# ======================
+# Volúmenes compartidos
+# ======================
+volumes:
+  backend_data:
+    driver: local
+  backend_logs:
+    driver: local
